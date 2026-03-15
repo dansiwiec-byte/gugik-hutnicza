@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hutnicza — Transakcje GUGiK</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f1117;--bg2:#181c24;--bg3:#1e2330;--bg4:#252b3a;
+  --text:#e8eaf0;--text2:#9aa0b4;--text3:#5a6078;
+  --accent:#e8833a;--abg:rgba(232,131,58,.12);
+  --blue:#4a9eff;--green:#3dd68c;--red:#ff5e5e;
+  --border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.14);
+  --r:8px;--rl:12px;
+  --font:'DM Sans',sans-serif;--mono:'DM Mono',monospace;
+}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;overflow:hidden}
+
+.hdr{height:50px;background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 20px;gap:10px;flex-shrink:0}
+.hdr-title{font-size:15px;font-weight:600}.hdr-title span{color:var(--accent)}
+.hdr-pill{font-size:11px;padding:2px 9px;border-radius:20px;background:var(--abg);color:var(--accent);border:1px solid rgba(232,131,58,.3);font-weight:500}
+.hdr-r{margin-left:auto;display:flex;align-items:center;gap:10px}
+#hdr-status{font-size:11px;color:var(--text3);transition:color .3s}
+#hdr-status.ok{color:var(--green)}
+#hdr-status.err{color:var(--red)}
+#hdr-status.run{color:var(--accent)}
+
+.app{display:flex;height:calc(100vh - 50px)}
+#map{flex:1;z-index:1}
+.leaflet-tile-pane{filter:brightness(.8) saturate(.5)}
+.leaflet-container{background:#0f1117}
+
+.sb{width:420px;background:var(--bg2);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;flex-shrink:0}
+
+/* SCAN CONTROLS */
+.ctrl{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+.ctrl-row{display:flex;gap:8px;align-items:center}
+.ctrl-label{font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+.sel{height:30px;padding:0 8px;font-size:11px;border-radius:var(--r);border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-family:var(--font);outline:none;flex:1}
+.sel:focus{border-color:var(--accent)}
+.btn{height:34px;padding:0 16px;font-size:12px;font-weight:600;border-radius:var(--r);border:none;cursor:pointer;font-family:var(--font);transition:all .15s;white-space:nowrap}
+.btn-go{background:var(--accent);color:#fff;flex-shrink:0}
+.btn-go:hover{opacity:.85}
+.btn-go:disabled{opacity:.35;cursor:not-allowed}
+.btn-clr{background:var(--bg3);color:var(--text2);border:1px solid var(--border2);flex-shrink:0}
+.btn-clr:hover{border-color:var(--accent);color:var(--accent)}
+
+/* PROGRESS */
+.prog{display:none;flex-direction:column;gap:5px}
+.prog.on{display:flex}
+.prog-track{height:3px;background:var(--bg4);border-radius:2px;overflow:hidden}
+.prog-bar{height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .15s}
+.prog-info{display:flex;justify-content:space-between;font-size:10px;color:var(--text3);font-family:var(--mono)}
+.prog-log{font-size:10px;color:var(--text3);font-family:var(--mono);max-height:36px;overflow:hidden;line-height:1.5}
+
+/* STATS */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);flex-shrink:0}
+.stt{background:var(--bg2);padding:9px 10px}
+.stt-l{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:2px}
+.stt-v{font-size:14px;font-weight:600;font-family:var(--mono);color:var(--text)}
+.stt-v.g{color:var(--green)}.stt-v.a{color:var(--accent)}
+
+/* TABS */
+.tabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0}
+.tab{flex:1;padding:9px 4px;font-size:11px;font-weight:500;text-align:center;cursor:pointer;color:var(--text3);border-bottom:2px solid transparent;margin-bottom:-1px;transition:all .15s;background:none;border-top:none;border-left:none;border-right:none;font-family:var(--font)}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+
+.panel{display:none;flex-direction:column;flex:1;overflow:hidden;min-height:0}
+.panel.on{display:flex}
+
+/* TABLE */
+.tbar{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);align-items:center;flex-shrink:0}
+.tsrch{flex:1;height:27px;padding:0 8px;font-family:var(--mono);font-size:11px;border-radius:var(--r);border:1px solid var(--border2);background:var(--bg3);color:var(--text);outline:none}
+.tsrch::placeholder{color:var(--text3)}
+.tsrt{height:27px;padding:0 8px;font-size:11px;border-radius:var(--r);border:1px solid var(--border2);background:var(--bg3);color:var(--text2);font-family:var(--font);outline:none}
+.tbl-wrap{flex:1;overflow-y:auto;min-height:0}
+table{width:100%;border-collapse:collapse}
+thead{position:sticky;top:0;z-index:5}
+th{padding:6px 8px;font-size:9px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid var(--border);background:var(--bg2);white-space:nowrap;cursor:pointer;user-select:none}
+th:hover{color:var(--text2)}
+th.on{color:var(--accent)}
+td{padding:6px 8px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;color:var(--text2);white-space:nowrap}
+td.hi{color:var(--text);font-weight:500}
+td.gr{color:var(--accent)}
+tr:hover td{background:var(--bg3)}
+tr.sel td{background:var(--abg)!important}
+.bdg{font-size:9px;padding:1px 5px;border-radius:3px;font-weight:500;font-family:var(--font);white-space:nowrap}
+.empty{padding:40px 20px;text-align:center;font-size:12px;color:var(--text3);line-height:2.2}
+
+/* RAW */
+.raw-wrap{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.raw-card{background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px}
+.raw-head{font-size:11px;font-weight:600;color:var(--accent);margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+.raw-kv{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);font-size:11px}
+.raw-kv:last-child{border-bottom:none}
+.raw-k{color:var(--text3);white-space:nowrap}.raw-v{color:var(--text);font-family:var(--mono);font-size:10px;text-align:right;word-break:break-all}
+
+/* CHART */
+.chart-area{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:14px;min-height:0}
+.ct{font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.4px}
+.cw{position:relative}
+
+/* EXPORT */
+.xbar{padding:7px 10px;border-top:1px solid var(--border);display:flex;gap:6px;background:var(--bg2);flex-shrink:0}
+.xbtn{height:26px;padding:0 12px;font-size:11px;border-radius:var(--r);border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font);transition:all .15s}
+.xbtn:hover{border-color:var(--accent);color:var(--accent)}
+#xinfo{margin-left:auto;font-size:10px;color:var(--text3);align-self:center}
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <div class="hdr-title">Hutnicza <span>Lublin</span> — Skaner GUGiK</div>
+  <span class="hdr-pill">RCiWN</span>
+  <div class="hdr-r">
+    <span id="hdr-status">Sprawdzanie proxy...</span>
+  </div>
+</div>
+
+<div class="app">
+  <div id="map"></div>
+  <div class="sb">
+
+    <div class="ctrl">
+      <div class="ctrl-row" style="justify-content:space-between">
+        <span class="ctrl-label">Skanowanie siatki punktów</span>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-go" id="btn-scan" onclick="startScan()" disabled>Skanuj</button>
+          <button class="btn btn-clr" onclick="clearAll()">Wyczyść</button>
+        </div>
+      </div>
+      <div class="ctrl-row">
+        <span class="ctrl-label" style="min-width:70px">Siatka</span>
+        <select class="sel" id="density">
+          <option value="6">6×6 = 36 pkt (najszybsza)</option>
+          <option value="10" selected>10×10 = 100 pkt (zalecana)</option>
+          <option value="14">14×14 = 196 pkt (dokładna)</option>
+          <option value="18">18×18 = 324 pkt (pełna)</option>
+        </select>
+        <span class="ctrl-label" style="min-width:40px">Wyniki</span>
+        <select class="sel" id="fcount" style="flex:.6">
+          <option value="5">5</option>
+          <option value="10" selected>10</option>
+          <option value="20">20</option>
+        </select>
+      </div>
+      <div class="prog" id="prog">
+        <div class="prog-track"><div class="prog-bar" id="pbar"></div></div>
+        <div class="prog-info"><span id="ptext">Skanowanie...</span><span id="pnum">0/0</span></div>
+        <div class="prog-log" id="plog"></div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stt"><div class="stt-l">Znalezione</div><div class="stt-v g" id="s1">0</div></div>
+      <div class="stt"><div class="stt-l">Unikalne</div><div class="stt-v a" id="s2">0</div></div>
+      <div class="stt"><div class="stt-l">Śr. zł/m²</div><div class="stt-v" id="s3">—</div></div>
+      <div class="stt"><div class="stt-l">Zapytania</div><div class="stt-v" id="s4">0</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab on" onclick="goTab('tabela')">Tabela</button>
+      <button class="tab" onclick="goTab('surowe')">Surowe</button>
+      <button class="tab" onclick="goTab('wykres')">Wykresy</button>
+    </div>
+
+    <div class="panel on" id="p-tabela">
+      <div class="tbar">
+        <input class="tsrch" id="tsrch" type="text" placeholder="Szukaj..." oninput="doFilter()">
+        <select class="tsrt" id="tsrt" onchange="doFilter()">
+          <option value="c-">Cena ↓</option>
+          <option value="c+">Cena ↑</option>
+          <option value="m-">zł/m² ↓</option>
+          <option value="m+">zł/m² ↑</option>
+          <option value="p-">Pow. ↓</option>
+          <option value="d-">Data ↓</option>
+        </select>
+      </div>
+      <div class="tbl-wrap">
+        <div class="empty" id="empty">Kliknij <strong>Skanuj</strong> aby pobrać transakcje z GUGiK.<br>Proxy musi działać (serwer.py).</div>
+        <table id="tbl" style="display:none">
+          <thead><tr>
+            <th onclick="thSort('c')">Cena</th>
+            <th onclick="thSort('m')">zł/m²</th>
+            <th onclick="thSort('p')">Pow.</th>
+            <th onclick="thSort('t')">Typ</th>
+            <th onclick="thSort('d')">Data</th>
+            <th>Adres</th>
+          </tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel" id="p-surowe">
+      <div class="raw-wrap" id="raw-wrap">
+        <div class="empty">Brak danych. Uruchom skaner.</div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-wykres">
+      <div class="chart-area">
+        <div class="ct">Cena / m² — rozkład</div>
+        <div class="cw" style="height:150px"><canvas id="c1"></canvas></div>
+        <div class="ct">Transakcje w czasie</div>
+        <div class="cw" style="height:120px"><canvas id="c2"></canvas></div>
+        <div class="ct">Typ nieruchomości</div>
+        <div class="cw" style="height:130px"><canvas id="c3"></canvas></div>
+      </div>
+    </div>
+
+    <div class="xbar">
+      <button class="xbtn" onclick="toCSV()">CSV</button>
+      <button class="xbtn" onclick="toJSON()">JSON</button>
+      <span id="xinfo"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const PROXY = '/gugik';
+// Bounding box ul. Hutnicza Lublin
+const BB = { n:51.2645, s:51.2560, e:22.5890, w:22.5750 };
+
+let results=[], rawBlocks=[], scanMks=[], resMks=[], scanning=false;
+let ch1=null,ch2=null,ch3=null;
+
+// MAP
+const map = L.map('map').setView([51.2603,22.582],16);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OSM',maxZoom:20}).addTo(map);
+L.tileLayer.wms('/gugik',{
+  layers:'transakcje,grupowanie',format:'image/png',transparent:true,
+  version:'1.3.0',crs:L.CRS.EPSG4326,attribution:'© GUGiK',opacity:.85
+}).addTo(map);
+
+// BBox outline
+L.rectangle([[BB.s,BB.w],[BB.n,BB.e]],{color:'#e8833a',weight:1.5,fillOpacity:.05,dashArray:'5 4'}).addTo(map);
+L.marker([51.2603,22.582],{icon:L.divIcon({className:'',html:'<div style="background:rgba(232,131,58,.9);color:#fff;font-size:11px;font-weight:600;padding:3px 9px;border-radius:4px;white-space:nowrap;font-family:DM Sans,sans-serif">ul. Hutnicza</div>',iconAnchor:[42,8]})}).addTo(map);
+
+// Check proxy
+async function checkProxy(){
+  try{
+    const r=await fetch(PROXY+'?SERVICE=WMS&REQUEST=GetCapabilities',{signal:AbortSignal.timeout(4000)});
+    if(r.ok){
+      setStatus('Proxy działa — gotowy do skanowania','ok');
+      document.getElementById('btn-scan').disabled=false;
+    }else throw new Error('bad status');
+  }catch(e){
+    setStatus('Proxy niedostępne — uruchom serwer.py','err');
+  }
+}
+checkProxy();
+
+function setStatus(t,cls){
+  const el=document.getElementById('hdr-status');
+  el.textContent=t; el.className=cls||'';
+}
+
+// PARSE one block of GUGiK text
+function parseBlock(text){
+  const items=[];
+  // Split into feature sections
+  const sections=text.split(/\n\s*-{3,}\s*\n|\n\s*={3,}\s*\n|(?:^|\n)(?:Feature|GetFeatureInfo)\b/im)
+    .filter(s=>s.trim().length>10);
+
+  sections.forEach(sec=>{
+    const f={};
+    sec.split('\n').forEach(line=>{
+      const m=line.trim().match(/^([^=:]+?)\s*[=:]\s*(.+)$/);
+      if(m) f[m[1].trim()]=m[2].trim();
+    });
+    if(Object.keys(f).length<2) return;
+
+    // price
+    let cena=null;
+    for(const k of Object.keys(f)){
+      if(/cena|wartosc|kwota|price|value|cen_/i.test(k)){
+        const n=parseFloat(f[k].replace(/\s/g,'').replace(',','.').replace(/[^\d.]/g,''));
+        if(!isNaN(n)&&n>5000){cena=n;break;}
+      }
+    }
+    // area
+    let pow=null;
+    for(const k of Object.keys(f)){
+      if(/pow|area|powierzch|m2|sqm|metraz/i.test(k)){
+        const n=parseFloat(f[k].replace(',','.').replace(/[^\d.]/g,''));
+        if(!isNaN(n)&&n>1&&n<100000){pow=n;break;}
+      }
+    }
+    // type
+    let typ='';
+    for(const k of Object.keys(f)){if(/typ|type|rodzaj|kateg/i.test(k)){typ=f[k];break;}}
+    // date
+    let data='';
+    for(const k of Object.keys(f)){if(/data|date|rok|year/i.test(k)){data=f[k];break;}}
+    // address
+    let adres='';
+    for(const k of Object.keys(f)){if(/adres|ulica|street|miejsc|addr|lokal/i.test(k)){adres=f[k];break;}}
+
+    const key=[cena,pow,data,adres].filter(Boolean).join('|')||JSON.stringify(f).slice(0,80);
+    items.push({key,cena,pow,pm2:(cena&&pow&&pow>0)?Math.round(cena/pow):null,typ,data,adres,fields:f});
+  });
+  return items;
+}
+
+// SCAN
+async function startScan(){
+  if(scanning) return;
+  scanning=true;
+  document.getElementById('btn-scan').disabled=true;
+  document.getElementById('prog').classList.add('on');
+  results=[]; rawBlocks=[];
+  scanMks.forEach(m=>map.removeLayer(m)); scanMks=[];
+  resMks.forEach(m=>map.removeLayer(m));  resMks=[];
+
+  const D=parseInt(document.getElementById('density').value);
+  const FC=parseInt(document.getElementById('fcount').value);
+  const W=512, H=512;
+
+  const pts=[];
+  for(let r=0;r<D;r++) for(let c=0;c<D;c++){
+    pts.push({
+      lat: BB.s+(r+.5)*(BB.n-BB.s)/D,
+      lng: BB.w+(c+.5)*(BB.e-BB.w)/D
+    });
+  }
+
+  const seen=new Set();
+  let scanned=0, found=0;
+  setStatus('Skanowanie...','run');
+
+  // Draw grid
+  pts.forEach(p=>{
+    const m=L.circleMarker([p.lat,p.lng],{radius:2.5,color:'#3a4055',fillColor:'#3a4055',fillOpacity:.7,weight:1}).addTo(map);
+    scanMks.push(m);
+  });
+
+  const BATCH=8;
+  for(let i=0;i<pts.length;i+=BATCH){
+    const batch=pts.slice(i,i+BATCH);
+    await Promise.all(batch.map(async(p,bi)=>{
+      const I=Math.round((p.lng-BB.w)/(BB.e-BB.w)*W);
+      const J=Math.round((1-(p.lat-BB.s)/(BB.n-BB.s))*H);
+      const bbox=`${BB.s},${BB.w},${BB.n},${BB.e}`;
+      const url=`${PROXY}?SERVICE=WMS&REQUEST=GetFeatureInfo&VERSION=1.3.0`
+        +`&LAYERS=transakcje&QUERY_LAYERS=transakcje&INFO_FORMAT=text/plain`
+        +`&FEATURE_COUNT=${FC}&CRS=EPSG:4326&BBOX=${bbox}`
+        +`&WIDTH=${W}&HEIGHT=${H}&I=${I}&J=${J}&FORMAT=image/png&STYLES=`;
+      const idx=i+bi;
+      try{
+        const resp=await fetch(url,{signal:AbortSignal.timeout(12000)});
+        const txt=await resp.text();
+        scanned++;
+        const clean=txt.trim();
+        if(clean&&clean.length>15&&!/no features|exception|error/i.test(clean.slice(0,60))){
+          scanMks[idx]?.setStyle({color:'#3dd68c',fillColor:'#3dd68c',fillOpacity:.8});
+          rawBlocks.push({lat:p.lat,lng:p.lng,text:clean});
+          const items=parseBlock(clean);
+          let newN=0;
+          items.forEach(it=>{
+            if(!seen.has(it.key)){seen.add(it.key);results.push(it);newN++;found++;}
+          });
+          // If we got text but couldn't parse, still count as hit
+          if(!items.length&&clean.length>20){
+            const fallKey=clean.slice(0,100);
+            if(!seen.has(fallKey)){seen.add(fallKey);results.push({key:fallKey,cena:null,pow:null,pm2:null,typ:'?',data:'',adres:'',fields:{raw:clean.slice(0,200)}});newN++;found++;}
+          }
+          if(newN>0){
+            L.circleMarker([p.lat,p.lng],{radius:6,color:'#e8833a',fillColor:'#e8833a',fillOpacity:.8,weight:2})
+              .bindPopup(`<b>+${newN}</b> transakcji<br><small>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</small>`).addTo(map);
+          }
+        }else{
+          scanMks[idx]?.setStyle({color:'#252b3a',fillColor:'#252b3a',fillOpacity:.4});
+        }
+      }catch(e){
+        scanned++;
+        scanMks[idx]?.setStyle({color:'#ff5e5e',fillColor:'#ff5e5e',fillOpacity:.4});
+      }
+      // update ui
+      const pct=Math.round(scanned/pts.length*100);
+      document.getElementById('pbar').style.width=pct+'%';
+      document.getElementById('pnum').textContent=`${scanned}/${pts.length}`;
+      document.getElementById('ptext').textContent=`${pct}% — znaleziono ${found}`;
+      document.getElementById('s4').textContent=scanned;
+      updStats();
+      document.getElementById('plog').textContent=`[${scanned}] (${p.lat.toFixed(4)},${p.lng.toFixed(4)}) → ${found} unikalnych`;
+    }));
+    await new Promise(r=>setTimeout(r,80));
+  }
+
+  scanning=false;
+  document.getElementById('btn-scan').disabled=false;
+  document.getElementById('ptext').textContent=`Zakończono — ${results.length} transakcji`;
+  setStatus(`Znaleziono ${results.length} transakcji`,'ok');
+  document.getElementById('xinfo').textContent=`${results.length} rekordów`;
+  renderAll();
+}
+
+function updStats(){
+  document.getElementById('s1').textContent=results.length;
+  document.getElementById('s2').textContent=results.length;
+  const vals=results.filter(r=>r.pm2&&r.pm2>500&&r.pm2<50000).map(r=>r.pm2);
+  document.getElementById('s3').textContent=vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length).toLocaleString('pl-PL'):'—';
+}
+
+function renderAll(){updStats();doFilter();renderRaw();renderCharts();}
+
+// TABLE
+let tdata=[];
+function doFilter(){
+  const q=(document.getElementById('tsrch')?.value||'').toLowerCase().trim();
+  const sv=document.getElementById('tsrt')?.value||'c-';
+  let d=[...results].filter(r=>!q||JSON.stringify(r.fields).toLowerCase().includes(q)||(r.adres||'').toLowerCase().includes(q)||(r.typ||'').toLowerCase().includes(q));
+  const[col,dir]=sv.split('');
+  const m=dir==='-'?-1:1;
+  d.sort((a,b)=>{
+    const va=col==='m'?a.pm2||0:col==='p'?a.pow||0:col==='d'?a.data||'':col==='t'?a.typ||'':a.cena||0;
+    const vb=col==='m'?b.pm2||0:col==='p'?b.pow||0:col==='d'?b.data||'':col==='t'?b.typ||'':b.cena||0;
+    return typeof va==='string'?va.localeCompare(vb)*m:(va-vb)*m;
+  });
+  tdata=d;
+  if(!d.length){
+    document.getElementById('empty').style.display='block';
+    document.getElementById('tbl').style.display='none';
+    if(!results.length) document.getElementById('empty').innerHTML='Kliknij <strong>Skanuj</strong> aby pobrać transakcje z GUGiK.<br>Proxy musi działać (serwer.py).';
+    else document.getElementById('empty').innerHTML='Brak wyników dla tego filtra.';
+    return;
+  }
+  document.getElementById('empty').style.display='none';
+  document.getElementById('tbl').style.display='table';
+  document.getElementById('tbody').innerHTML=d.map((r,i)=>{
+    const c=r.cena?r.cena.toLocaleString('pl-PL')+' zł':'<span style="color:var(--text3)">—</span>';
+    const m2=r.pm2?r.pm2.toLocaleString('pl-PL'):'—';
+    const p=r.pow?r.pow+' m²':'—';
+    const tbg=r.typ?'background:var(--abg);color:var(--accent)':'background:var(--bg4);color:var(--text3)';
+    return `<tr onclick="selRow(${i})"><td class="hi">${c}</td><td class="gr">${m2}</td><td>${p}</td><td><span class="bdg" style="${tbg}">${(r.typ||'—').slice(0,14)}</span></td><td>${r.data||'—'}</td><td style="max-width:120px;overflow:hidden;text-overflow:ellipsis">${r.adres||'—'}</td></tr>`;
+  }).join('');
+}
+function selRow(i){document.querySelectorAll('#tbody tr').forEach((r,j)=>r.classList.toggle('sel',j===i));}
+function thSort(c){document.getElementById('tsrt').value=c+'-';doFilter();}
+
+// RAW
+function renderRaw(){
+  const w=document.getElementById('raw-wrap');
+  if(!rawBlocks.length){w.innerHTML='<div class="empty">Brak danych surowych.</div>';return;}
+  w.innerHTML=rawBlocks.map((b,i)=>{
+    const items=parseBlock(b.text);
+    if(items.length){
+      return items.map(it=>`<div class="raw-card">
+        <div class="raw-head">Transakcja — ${it.adres||`punkt ${i+1}`}</div>
+        ${Object.entries(it.fields).map(([k,v])=>`<div class="raw-kv"><span class="raw-k">${k}</span><span class="raw-v">${v}</span></div>`).join('')}
+      </div>`).join('');
+    }
+    return `<div class="raw-card">
+      <div class="raw-head">Punkt ${i+1} (${b.lat.toFixed(5)}, ${b.lng.toFixed(5)})</div>
+      <pre style="font-size:10px;color:var(--text2);white-space:pre-wrap;max-height:100px;overflow:auto">${b.text.slice(0,500)}</pre>
+    </div>`;
+  }).join('');
+}
+
+// CHARTS
+function renderCharts(){
+  const pm2vals=results.filter(r=>r.pm2&&r.pm2>500&&r.pm2<40000).map(r=>r.pm2);
+  if(pm2vals.length){
+    const min=Math.min(...pm2vals),max=Math.max(...pm2vals),bins=8,step=(max-min)/bins;
+    const lbls=[],cnts=new Array(bins).fill(0);
+    for(let i=0;i<bins;i++){
+      lbls.push(Math.round((min+i*step)/1000)+'k');
+      pm2vals.forEach(v=>{if(v>=min+i*step&&v<min+(i+1)*step)cnts[i]++;});
+    }
+    if(ch1)ch1.destroy();
+    ch1=new Chart(document.getElementById('c1').getContext('2d'),{
+      type:'bar',data:{labels:lbls,datasets:[{data:cnts,backgroundColor:'#e8833a99',borderColor:'#e8833a',borderWidth:1,borderRadius:3}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:'#5a6078',font:{size:9}}},y:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:'#5a6078',font:{size:9}}}}}
+    });
+  }
+  const byYr={};
+  results.forEach(r=>{const y=(r.data||'').match(/\d{4}/)?.[0];if(y)byYr[y]=(byYr[y]||0)+1;});
+  const yrs=Object.keys(byYr).sort();
+  if(yrs.length){
+    if(ch2)ch2.destroy();
+    ch2=new Chart(document.getElementById('c2').getContext('2d'),{
+      type:'bar',data:{labels:yrs,datasets:[{data:yrs.map(y=>byYr[y]),backgroundColor:'#4a9eff88',borderColor:'#4a9eff',borderWidth:1,borderRadius:3}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:'#5a6078',font:{size:9}}},y:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:'#5a6078',font:{size:9}}}}}
+    });
+  }
+  const byT={};results.forEach(r=>{const t=r.typ||'nieznany';byT[t]=(byT[t]||0)+1;});
+  const ts=Object.keys(byT);
+  if(ts.length){
+    if(ch3)ch3.destroy();
+    ch3=new Chart(document.getElementById('c3').getContext('2d'),{
+      type:'doughnut',data:{labels:ts,datasets:[{data:ts.map(t=>byT[t]),backgroundColor:['#e8833a','#4a9eff','#3dd68c','#9aa0b4','#ff5e5e'],borderWidth:0}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{color:'#9aa0b4',font:{size:10},boxWidth:10}}}}
+    });
+  }
+}
+
+function goTab(t){
+  document.querySelectorAll('.tab').forEach((b,i)=>b.classList.toggle('on',['tabela','surowe','wykres'][i]===t));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('on'));
+  document.getElementById('p-'+t).classList.add('on');
+}
+
+function clearAll(){
+  results=[];rawBlocks=[];
+  scanMks.forEach(m=>map.removeLayer(m));resMks.forEach(m=>map.removeLayer(m));
+  scanMks=[];resMks=[];
+  ['s1','s2','s4'].forEach(id=>document.getElementById(id).textContent='0');
+  document.getElementById('s3').textContent='—';
+  document.getElementById('pbar').style.width='0';
+  document.getElementById('prog').classList.remove('on');
+  document.getElementById('empty').style.display='block';
+  document.getElementById('tbl').style.display='none';
+  document.getElementById('raw-wrap').innerHTML='<div class="empty">Brak danych. Uruchom skaner.</div>';
+  document.getElementById('xinfo').textContent='';
+  if(ch1){ch1.destroy();ch1=null;} if(ch2){ch2.destroy();ch2=null;} if(ch3){ch3.destroy();ch3=null;}
+  setStatus('Gotowy','');
+}
+
+function toCSV(){
+  if(!results.length){alert('Brak danych');return;}
+  const allK=[...new Set(results.flatMap(r=>Object.keys(r.fields)))];
+  const hdr=['cena','pow','pm2','typ','data','adres',...allK].join(';');
+  const rows=results.map(r=>[r.cena||'',r.pow||'',r.pm2||'',r.typ||'',r.data||'',r.adres||'',...allK.map(k=>(r.fields[k]||'').replace(/;/g,','))].join(';'));
+  const blob=new Blob(['\uFEFF'+hdr+'\n'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='hutnicza_gugik.csv';a.click();
+}
+function toJSON(){
+  if(!results.length){alert('Brak danych');return;}
+  const blob=new Blob([JSON.stringify(results,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='hutnicza_gugik.json';a.click();
+}
+</script>
+</body>
+</html>
